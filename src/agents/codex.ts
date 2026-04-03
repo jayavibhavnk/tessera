@@ -9,6 +9,8 @@ import type { AgentConfig, Task, AgentMessage } from '../core/types';
 export class CodexAdapter implements AgentAdapter {
   readonly type = 'codex';
   private process?: ChildProcess;
+  private messageQueue: AgentMessage[] = [];
+  private inbox: Map<string, AgentMessage[]> = new Map();
 
   constructor(private config: AgentConfig) {}
 
@@ -167,11 +169,22 @@ export class CodexAdapter implements AgentAdapter {
   }
 
   async sendMessage(message: AgentMessage): Promise<void> {
-    // Codex doesn't have built-in messaging, would need external queue
+    // Store message in local queue for inter-agent communication
+    this.messageQueue.push(message);
+
+    // If direct message, add to recipient's inbox
+    if (message.to !== 'broadcast') {
+      const recipientMessages = this.inbox.get(message.to) || [];
+      recipientMessages.push(message);
+      this.inbox.set(message.to, recipientMessages);
+    }
   }
 
   async getInbox(): Promise<AgentMessage[]> {
-    return [];
+    const myMessages = this.inbox.get(this.config.id) || [];
+    // Clear messages after reading
+    this.inbox.set(this.config.id, []);
+    return myMessages;
   }
 
   async cleanup(): Promise<void> {

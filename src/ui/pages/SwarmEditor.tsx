@@ -1,8 +1,45 @@
-import React, { useState } from 'react';
-import type { OrchestrationPattern, AgentConfig, AgentRole } from '../../core/types';
+import React, { useState, useCallback } from 'react';
+import type { OrchestrationPattern, AgentConfig, AgentRole, SwarmConfig, OrchestratorConfig, SharedContext, ExecutionConfig, PersistenceConfig } from '../../core/types';
+import { useUIStore } from '../stores';
+import { saveSwarmToStorage } from '../persistence';
+
+// Browser-compatible swarm config creation (without Node.js path/fs)
+function createSwarmConfig(name: string, pattern: OrchestrationPattern, agents: AgentConfig[], existingId?: string): SwarmConfig {
+  const now = new Date();
+  return {
+    id: existingId || `swarm-${Date.now()}`,
+    name,
+    version: '1.0.0',
+    orchestrator: {
+      type: pattern,
+      options: {
+        maxRetries: 3,
+        timeout: 300000,
+      },
+    } as OrchestratorConfig,
+    agents,
+    sharedContext: {
+      projectRoot: './',
+      filePatterns: ['**/*'],
+      excludes: ['node_modules/**', '.git/**', 'dist/**'],
+    } as SharedContext,
+    execution: {
+      runner: 'local',
+      maxParallel: 3,
+    } as ExecutionConfig,
+    persistence: {
+      saveLogs: true,
+      saveArtifacts: true,
+      resultsDirectory: '.agent-swarm/results',
+    } as PersistenceConfig,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
 
 interface SwarmEditorProps {
   onBack: () => void;
+  onSave?: () => void;
 }
 
 const PATTERNS: { value: OrchestrationPattern; label: string; description: string }[] = [
@@ -21,19 +58,24 @@ const ROLE_LABELS: Record<AgentRole, string> = {
   reporter: 'Reporter',
 };
 
-export function SwarmEditor({ onBack }: SwarmEditorProps) {
-  const [name, setName] = useState('My Swarm');
-  const [pattern, setPattern] = useState<OrchestrationPattern>('sequential');
-  const [agents, setAgents] = useState<AgentConfig[]>([
-    {
-      id: 'agent-1',
-      name: 'Orchestrator',
-      color: '#8B5CF6',
-      adapter: { type: 'claude-code', command: 'claude-code' },
-      role: 'orchestrator',
-      capabilities: ['fullstack'],
-    },
-  ]);
+export function SwarmEditor({ onBack, onSave }: SwarmEditorProps) {
+  const { currentSwarm, setCurrentSwarm, addSwarm } = useUIStore();
+  const [name, setName] = useState(currentSwarm?.name || 'My Swarm');
+  const [pattern, setPattern] = useState<OrchestrationPattern>(currentSwarm?.orchestrator.type || 'sequential');
+  const [agents, setAgents] = useState<AgentConfig[]>(
+    currentSwarm?.agents || [
+      {
+        id: 'agent-1',
+        name: 'Orchestrator',
+        color: '#8B5CF6',
+        adapter: { type: 'claude-code', command: 'claude-code' },
+        role: 'orchestrator',
+        capabilities: ['fullstack'],
+      },
+    ]
+  );
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
   const addAgent = () => {
     const newAgent: AgentConfig = {
@@ -55,17 +97,79 @@ export function SwarmEditor({ onBack }: SwarmEditorProps) {
     setAgents(agents.map((a) => (a.id === id ? { ...a, ...updates } : a)));
   };
 
+  const handleSave = useCallback(async () => {
+    setError(null);
+    setSaving(true);
+
+    try {
+      // Basic validation
+      if (!name.trim()) {
+        setError('Swarm name is required');
+        setSaving(false);
+        return;
+      }
+      if (agents.length === 0) {
+        setError('At least one agent is required');
+        setSaving(false);
+        return;
+      }
+      for (const agent of agents) {
+        if (!agent.name.trim()) {
+          setError('All agents must have names');
+          setSaving(false);
+          return;
+        }
+      }
+
+      // Build swarm config from current state
+      const swarm = createSwarmConfig(
+        name.trim(),
+        pattern,
+        agents.map((a) => ({
+          ...a,
+          id: a.id.startsWith('agent-') ? a.id : `agent-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
+        })),
+        currentSwarm?.id
+      );
+
+      // Save to localStorage
+      saveSwarmToStorage(swarm);
+
+      // Update store
+      setCurrentSwarm(swarm);
+      addSwarm({
+        swarmId: swarm.id,
+        name: swarm.name,
+        agentCount: swarm.agents.length,
+        isRunning: false,
+      });
+
+      onSave?.();
+      onBack();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save swarm');
+    } finally {
+      setSaving(false);
+    }
+  }, [name, pattern, agents, currentSwarm, setCurrentSwarm, addSwarm, onBack, onSave]);
+
   return (
     <div className="swarm-editor">
       <div className="editor-header">
         <button className="btn btn-secondary" onClick={onBack}>
           ← Back
         </button>
-        <h1 className="editor-title">Create Swarm</h1>
-        <button className="btn btn-primary" onClick={() => {}}>
-          Save Swarm
+        <h1 className="editor-title">{currentSwarm ? 'Edit Swarm' : 'Create Swarm'}</h1>
+        <button className="btn btn-primary" onClick={handleSave} disabled={saving}>
+          {saving ? 'Saving...' : 'Save Swarm'}
         </button>
       </div>
+
+      {error && (
+        <div className="editor-error">
+          {error}
+        </div>
+      )}
 
       <div className="editor-section">
         <label className="editor-label">Swarm Name</label>
@@ -133,7 +237,7 @@ export function SwarmEditor({ onBack }: SwarmEditorProps) {
                   value={agent.adapter.type}
                   onChange={(e) =>
                     updateAgent(agent.id, {
-                      adapter: { ...agent.adapter, type: (e.target as HTMLSelectElement).value as any },
+                      adapter: { ...agent.adapter, type: (e.target as HTMLSelectElement).value as AgentConfig['adapter']['type'] },
                     })
                   }
                   className="agent-type-select"

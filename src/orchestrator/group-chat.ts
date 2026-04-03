@@ -34,6 +34,8 @@ export class GroupChatOrchestrator implements Orchestrator {
   // Group chat state
   private chatHistory: ChatMessage[] = [];
   private agentAdapters: Map<string, AgentAdapter> = new Map();
+  private agentVotes: Map<string, 'approve' | 'reject'> = new Map();
+  private lastAgreementRound = 0;
 
   constructor(config: SwarmConfig, runner: Runner) {
     this.config = config;
@@ -134,8 +136,8 @@ export class GroupChatOrchestrator implements Orchestrator {
         this.phase = 'reviewing';
         consensus = await this.checkModeratorConsensus(moderator, finalOutput);
       } else {
-        // Simple consensus: all agents have spoken at least once
-        consensus = round >= 2; // After 2 rounds of discussion
+        // Check for implicit consensus based on agent agreement
+        consensus = this.checkAgentAgreement();
       }
     }
 
@@ -238,6 +240,41 @@ export class GroupChatOrchestrator implements Orchestrator {
     return result.output.toLowerCase().includes('consensus: yes');
   }
 
+  private checkAgentAgreement(): boolean {
+    // After at least 2 rounds, check if agents have reached agreement
+    // Agreement is measured by agents explicitly stating "AGREE" or "APPROVED" in their responses
+    const recentMessages = this.chatHistory.slice(-this.config.agents.length);
+    let approvals = 0;
+    let rejections = 0;
+
+    for (const msg of recentMessages) {
+      const content = msg.content.toLowerCase();
+      if (content.includes('agree') || content.includes('approved') || content.includes('consensus')) {
+        approvals++;
+      } else if (content.includes('disagree') || content.includes('rejected') || content.includes('needs more')) {
+        rejections++;
+      }
+    }
+
+    const totalAgents = this.config.agents.length;
+    const threshold = Math.ceil(totalAgents * 0.6); // 60% approval needed
+
+    // Track if agreement has been stable for 2 consecutive rounds
+    if (approvals >= threshold && rejections < threshold / 2) {
+      if (this.lastAgreementRound === 0) {
+        this.lastAgreementRound = 1;
+      } else {
+        // Stable agreement for consecutive rounds
+        return true;
+      }
+    } else {
+      this.lastAgreementRound = 0;
+    }
+
+    // Fallback to max rounds
+    return false;
+  }
+
   getStatus(): OrchestratorStatus {
     return {
       pattern: this.config.orchestrator.type,
@@ -262,6 +299,8 @@ export class GroupChatOrchestrator implements Orchestrator {
     await this.runner.cleanup();
     this.agentAdapters.clear();
     this.chatHistory = [];
+    this.agentVotes.clear();
+    this.lastAgreementRound = 0;
   }
 
   private addChatMessage(from: string, content: string): void {
