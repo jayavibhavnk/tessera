@@ -1,0 +1,21 @@
+{
+  "name": "Simple Sequential Swarm",
+  "description": "A basic swarm where tasks execute one after another",
+  "pattern": "sequential",
+  "agents": [
+    {
+      "id": "orchestrator",
+      "name": "Main Orchestrator",
+      "color": "#8B5CF6",
+      "role": "orchestrator",
+      "capabilities": ["fullstack"],
+      "adapter": {
+        "type": "claude-code"
+      }
+    }
+  ],
+  "options": {
+    "maxRetries": 3,
+    "timeout": 300000
+  }
+}

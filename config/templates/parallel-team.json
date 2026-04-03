@@ -1,0 +1,41 @@
+{
+  "name": "Parallel Development Team",
+  "description": "Multiple agents work on different parts simultaneously",
+  "pattern": "parallel",
+  "agents": [
+    {
+      "id": "frontend-dev",
+      "name": "Frontend Dev",
+      "color": "#3B82F6",
+      "role": "worker",
+      "capabilities": ["frontend"],
+      "adapter": {
+        "type": "claude-code"
+      }
+    },
+    {
+      "id": "backend-dev",
+      "name": "Backend Dev",
+      "color": "#10B981",
+      "role": "worker",
+      "capabilities": ["backend"],
+      "adapter": {
+        "type": "claude-code"
+      }
+    },
+    {
+      "id": "tester",
+      "name": "QA Engineer",
+      "color": "#F59E0B",
+      "role": "worker",
+      "capabilities": ["tests"],
+      "adapter": {
+        "type": "claude-code"
+      }
+    }
+  ],
+  "options": {
+    "maxParallel": 3,
+    "timeout": 300000
+  }
+}

@@ -1,0 +1,52 @@
+{
+  "name": "Architecture Forum",
+  "description": "Agents discuss and reach consensus on complex decisions",
+  "pattern": "group-chat",
+  "agents": [
+    {
+      "id": "architect",
+      "name": "System Architect",
+      "color": "#8B5CF6",
+      "role": "worker",
+      "capabilities": ["fullstack", "database", "performance"],
+      "adapter": {
+        "type": "claude-code"
+      }
+    },
+    {
+      "id": "frontend-expert",
+      "name": "Frontend Expert",
+      "color": "#3B82F6",
+      "role": "worker",
+      "capabilities": ["frontend", "ui"],
+      "adapter": {
+        "type": "claude-code"
+      }
+    },
+    {
+      "id": "backend-expert",
+      "name": "Backend Expert",
+      "color": "#10B981",
+      "role": "worker",
+      "capabilities": ["backend", "api"],
+      "adapter": {
+        "type": "claude-code"
+      }
+    },
+    {
+      "id": "security-expert",
+      "name": "Security Expert",
+      "color": "#EF4444",
+      "role": "worker",
+      "capabilities": ["security"],
+      "adapter": {
+        "type": "claude-code"
+      }
+    }
+  ],
+  "options": {
+    "moderatorId": "architect",
+    "reviewIterations": 5,
+    "timeout": 600000
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "name": "Review Team",
+  "description": "Worker implements, reviewer checks, iterates until approved",
+  "pattern": "review-loop",
+  "agents": [
+    {
+      "id": "worker",
+      "name": "Developer",
+      "color": "#8B5CF6",
+      "role": "worker",
+      "capabilities": ["fullstack", "frontend", "backend"],
+      "adapter": {
+        "type": "claude-code"
+      }
+    },
+    {
+      "id": "reviewer",
+      "name": "Senior Reviewer",
+      "color": "#22C55E",
+      "role": "reviewer",
+      "capabilities": ["review", "security", "performance"],
+      "adapter": {
+        "type": "claude-code"
+      }
+    }
+  ],
+  "options": {
+    "maxRetries": 3,
+    "timeout": 300000,
+    "reviewIterations": 3,
+    "approvalRequired": true
+  }
+}

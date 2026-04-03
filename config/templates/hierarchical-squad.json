@@ -1,0 +1,51 @@
+{
+  "name": "Hierarchical Squad",
+  "description": "Tech lead coordinates specialized developers",
+  "pattern": "hierarchical",
+  "agents": [
+    {
+      "id": "lead",
+      "name": "Tech Lead",
+      "color": "#8B5CF6",
+      "role": "orchestrator",
+      "capabilities": ["fullstack", "devops", "database"],
+      "adapter": {
+        "type": "claude-code"
+      }
+    },
+    {
+      "id": "frontend-dev",
+      "name": "Frontend Dev",
+      "color": "#3B82F6",
+      "role": "worker",
+      "capabilities": ["frontend"],
+      "adapter": {
+        "type": "claude-code"
+      }
+    },
+    {
+      "id": "backend-dev",
+      "name": "Backend Dev",
+      "color": "#10B981",
+      "role": "worker",
+      "capabilities": ["backend"],
+      "adapter": {
+        "type": "claude-code"
+      }
+    },
+    {
+      "id": "devops",
+      "name": "DevOps Engineer",
+      "color": "#F97316",
+      "role": "worker",
+      "capabilities": ["devops"],
+      "adapter": {
+        "type": "claude-code"
+      }
+    }
+  ],
+  "options": {
+    "maxRetries": 3,
+    "timeout": 600000
+  }
+}
