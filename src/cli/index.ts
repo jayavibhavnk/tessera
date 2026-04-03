@@ -1,5 +1,5 @@
 /**
- * CLI - Command-line interface for Agent Swarm
+ * CLI - Command-line interface for Tessera
  */
 
 import { readFileSync } from 'fs';
@@ -93,7 +93,7 @@ async function cmdRun(options: CLIOptions): Promise<void> {
   }
 
   console.log('='.repeat(60));
-  console.log('Agent Swarm - Running');
+  console.log('Tessera - Running');
   console.log('='.repeat(60));
   console.log(`Swarm: ${options.swarmId}`);
   console.log(`Prompt: ${options.prompt}`);
@@ -111,7 +111,7 @@ async function cmdRun(options: CLIOptions): Promise<void> {
 
   // Initialize runner
   const runner = new LocalRunner({
-    tmuxSession: `agent-swarm-${swarm.id}`,
+    tmuxSession: `tessera-${swarm.id}`,
     baseDirectory: swarm.sharedContext.projectRoot,
     maxParallel: swarm.execution.maxParallel,
   });
@@ -197,14 +197,14 @@ async function cmdCreate(options: CLIOptions): Promise<void> {
   console.log(`  Pattern: ${pattern}`);
   console.log(`  Agents: ${swarm.agents.length}`);
   console.log('');
-  console.log('To run: agent-swarm run --swarm ' + swarm.id + ' --prompt "your task"');
+  console.log('To run: tessera run --swarm ' + swarm.id + ' --prompt "your task"');
 }
 
 async function cmdList(): Promise<void> {
   const swarms = await listSwarmConfigs();
 
   if (swarms.length === 0) {
-    console.log('No swarms found. Create one with: agent-swarm create');
+    console.log('No swarms found. Create one with: tessera create');
     return;
   }
 
@@ -274,20 +274,20 @@ async function cmdAgentCheck(): Promise<void> {
 
 function printHelp(): void {
   console.log(`
-Agent Swarm - Multi-Agent Coding Orchestration
+Tessera - Multi-Agent Coding Orchestration
 
 Usage:
-  agent-swarm <command> [options]
+  tessera <command> [options]
 
 Commands:
-  run          Execute a swarm with a prompt
-  create       Create a new swarm configuration
-  list         List all swarms
-  delete       Delete a swarm
+  run          Execute a team with a prompt
+  create       Create a new team configuration
+  list         List all teams
+  delete       Delete a team
   agent-check  Check which agents are available
 
 Options:
-  --swarm <id>     Swarm ID (for run/delete)
+  --swarm <id>     Team ID (for run/delete)
   --prompt <text>  Prompt/task to execute
   --pattern <type> Orchestration pattern (for create)
   --verbose        Verbose output
@@ -300,8 +300,8 @@ Patterns:
   group-chat     Peer-to-peer discussion
 
 Examples:
-  agent-swarm create --pattern sequential
-  agent-swarm run --swarm abc123 --prompt "Add user auth"
-  agent-swarm agent-check
+  tessera create --pattern sequential
+  tessera run --swarm abc123 --prompt "Add user auth"
+  tessera agent-check
 `);
 }

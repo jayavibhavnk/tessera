@@ -1,6 +1,6 @@
-# Agent Swarm - Claude Code Context
+# Tessera - Claude Code Context
 
-This is a multi-agent coding orchestration system. When working in this codebase, keep these guidelines in mind:
+Tessera is a multi-agent coding orchestration system. When working in this codebase, keep these guidelines in mind:
 
 ## Project Structure
 
@@ -14,15 +14,15 @@ src/
 └── index.ts        # Main entry point
 
 config/
-├── swarms/         # Swarm configuration files
-└── templates/      # Swarm templates
+├── swarms/         # Team configuration files
+└── templates/      # Team templates
 ```
 
 ## Key Concepts
 
 1. **Agents**: Coding AIs (Claude Code, Codex, Cline) with adapters
 2. **Tasks**: Atomic units of work assigned to agents
-3. **Swarm**: A configured team of agents with an orchestration pattern
+3. **Team/Swarm**: A configured team of agents with an orchestration pattern
 4. **Orchestrator**: Coordinates agent execution (5 patterns available)
 5. **Runner**: Executes agents locally (tmux) or remotely (Modal)
 

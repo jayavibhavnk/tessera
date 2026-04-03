@@ -1,11 +1,11 @@
 {
-  "name": "agent-swarm",
+  "name": "tessera",
   "version": "0.1.0",
   "description": "Multi-agent coding orchestration system",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "bin": {
-    "agent-swarm": "./dist/cli/index.js"
+    "tessera": "./dist/cli/index.js"
   },
   "scripts": {
     "build": "tsc",
@@ -16,6 +16,7 @@
     "prepare": "npm run build"
   },
   "keywords": [
+    "tessera",
     "multi-agent",
     "orchestration",
     "coding",
