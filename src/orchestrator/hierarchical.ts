@@ -6,8 +6,8 @@
  */
 
 import { v4 as uuid } from 'uuid';
-import type { SwarmConfig, Task, RunEvent, AgentConfig } from '../core/types';
-import { createTask, updateTaskStatus } from '../core/task';
+import type { SwarmConfig, Task, RunEvent, AgentConfig, TaskContext, OrchestratorPhase } from '../core/types';
+import { createTask } from '../core/task';
 import type { Runner } from '../runners/base';
 import { createAgentAdapter } from '../agents/registry';
 import type { AgentExecutionResult } from '../agents/types';
@@ -18,14 +18,26 @@ export class HierarchicalOrchestrator implements Orchestrator {
   private runner: Runner;
   private tasks: Task[] = [];
   private events: RunEvent[] = [];
-  private phase: OrchestratorStatus['phase'] = 'idle';
+  private phase: OrchestratorPhase = 'idle';
   private progress = 0;
   private startTime?: Date;
   private cancelled = false;
+  private abortController = new AbortController();
 
   constructor(config: SwarmConfig, runner: Runner) {
     this.config = config;
     this.runner = runner;
+  }
+
+  /**
+   * Convert SharedContext to TaskContext
+   */
+  private toTaskContext(): TaskContext {
+    return {
+      relevantFiles: this.config.sharedContext.filePatterns || [],
+      excludedFiles: this.config.sharedContext.excludes || [],
+      projectRoot: this.config.sharedContext.projectRoot,
+    };
   }
 
   async initialize(): Promise<void> {
@@ -51,6 +63,7 @@ export class HierarchicalOrchestrator implements Orchestrator {
   async execute(prompt: string): Promise<OrchestratorResult> {
     this.startTime = new Date();
     this.cancelled = false;
+    this.abortController = new AbortController();
     this.phase = 'planning';
     this.progress = 0;
 
@@ -97,17 +110,18 @@ export class HierarchicalOrchestrator implements Orchestrator {
 
     // Phase 2: Leader assigns tasks to workers
     this.phase = 'executing';
-    const assignments = this.leaderAssign(leader, workers, taskPlan);
+    const assignments = this.leaderAssign(workers, taskPlan);
 
     this.addEvent('system', 'Tasks assigned to workers', { assignments });
 
     // Phase 3: Workers execute in parallel
     const workerPromises = assignments.map(async (assignment) => {
       const { worker, taskDescription } = assignment;
+      const taskContext = this.toTaskContext();
 
       const task = createTask(
         taskDescription,
-        this.config.sharedContext,
+        taskContext,
         [],
         worker.id
       );
@@ -183,9 +197,8 @@ export class HierarchicalOrchestrator implements Orchestrator {
   }
 
   private async leaderDecompose(leader: AgentConfig, prompt: string): Promise<string> {
-    // In a full implementation, the leader agent would analyze the prompt
-    // and create a detailed task decomposition
     const adapter = createAgentAdapter(leader);
+    const taskContext = this.toTaskContext();
 
     const task: Task = {
       id: uuid(),
@@ -193,7 +206,7 @@ export class HierarchicalOrchestrator implements Orchestrator {
       status: 'in_progress',
       dependencies: [],
       artifacts: [],
-      context: this.config.sharedContext,
+      context: taskContext,
       createdAt: new Date(),
       updatedAt: new Date(),
     };
@@ -202,6 +215,7 @@ export class HierarchicalOrchestrator implements Orchestrator {
       agent: leader,
       workingDirectory: this.config.sharedContext.projectRoot,
       environment: this.config.sharedContext.environment || {},
+      abortSignal: this.abortController.signal,
     });
 
     if (!result.success) {
@@ -212,12 +226,10 @@ export class HierarchicalOrchestrator implements Orchestrator {
   }
 
   private leaderAssign(
-    leader: AgentConfig,
     workers: AgentConfig[],
     taskPlan: string
   ): { worker: AgentConfig; taskDescription: string }[] {
     // Parse the task plan and assign to workers
-    // In a simple implementation, split by lines or sentences
     const subtasks = taskPlan
       .split(/[.\n]/)
       .map((s) => s.trim())
@@ -250,6 +262,7 @@ export class HierarchicalOrchestrator implements Orchestrator {
       agent,
       workingDirectory: this.config.sharedContext.projectRoot,
       environment: this.config.sharedContext.environment || {},
+      abortSignal: this.abortController.signal,
       onLog: (message) => {
         this.addEvent('agent_message', message, { agentId: agent.id, taskId: task.id });
       },
@@ -261,8 +274,8 @@ export class HierarchicalOrchestrator implements Orchestrator {
     results: AgentExecutionResult[],
     originalPrompt: string
   ): Promise<string> {
-    // Leader synthesizes results into a coherent summary
     const adapter = createAgentAdapter(leader);
+    const taskContext = this.toTaskContext();
 
     const combinedOutput = results.map((r, i) => `Result ${i + 1}:\n${r.output}`).join('\n\n');
 
@@ -272,7 +285,7 @@ export class HierarchicalOrchestrator implements Orchestrator {
       status: 'in_progress',
       dependencies: [],
       artifacts: [],
-      context: this.config.sharedContext,
+      context: taskContext,
       createdAt: new Date(),
       updatedAt: new Date(),
     };
@@ -281,6 +294,7 @@ export class HierarchicalOrchestrator implements Orchestrator {
       agent: leader,
       workingDirectory: this.config.sharedContext.projectRoot,
       environment: this.config.sharedContext.environment || {},
+      abortSignal: this.abortController.signal,
     });
 
     return result.success ? result.output : combinedOutput;
@@ -301,10 +315,12 @@ export class HierarchicalOrchestrator implements Orchestrator {
 
   async cancel(): Promise<void> {
     this.cancelled = true;
+    this.abortController.abort();
     this.addEvent('system', 'Execution cancelled');
   }
 
   async cleanup(): Promise<void> {
+    this.abortController.abort();
     await this.runner.cleanup();
   }
 

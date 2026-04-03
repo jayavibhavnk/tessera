@@ -6,7 +6,7 @@
  */
 
 import { v4 as uuid } from 'uuid';
-import type { SwarmConfig, Task, RunEvent, AgentConfig } from '../core/types';
+import type { SwarmConfig, Task, RunEvent, AgentConfig, TaskContext, OrchestratorPhase } from '../core/types';
 import { createTask, updateTaskStatus } from '../core/task';
 import type { Runner } from '../runners/base';
 import { createAgentAdapter } from '../agents/registry';
@@ -18,14 +18,26 @@ export class ReviewLoopOrchestrator implements Orchestrator {
   private runner: Runner;
   private tasks: Task[] = [];
   private events: RunEvent[] = [];
-  private phase: OrchestratorStatus['phase'] = 'idle';
+  private phase: OrchestratorPhase = 'idle';
   private progress = 0;
   private startTime?: Date;
   private cancelled = false;
+  private abortController = new AbortController();
 
   constructor(config: SwarmConfig, runner: Runner) {
     this.config = config;
     this.runner = runner;
+  }
+
+  /**
+   * Convert SharedContext to TaskContext
+   */
+  private toTaskContext(): TaskContext {
+    return {
+      relevantFiles: this.config.sharedContext.filePatterns || [],
+      excludedFiles: this.config.sharedContext.excludes || [],
+      projectRoot: this.config.sharedContext.projectRoot,
+    };
   }
 
   async initialize(): Promise<void> {
@@ -44,6 +56,7 @@ export class ReviewLoopOrchestrator implements Orchestrator {
   async execute(prompt: string): Promise<OrchestratorResult> {
     this.startTime = new Date();
     this.cancelled = false;
+    this.abortController = new AbortController();
     this.phase = 'planning';
     this.progress = 0;
 
@@ -76,7 +89,7 @@ export class ReviewLoopOrchestrator implements Orchestrator {
     // Create the main task
     const mainTask = createTask(
       prompt,
-      this.config.sharedContext,
+      this.toTaskContext(),
       [],
       worker.id
     );
@@ -197,6 +210,7 @@ export class ReviewLoopOrchestrator implements Orchestrator {
       agent: worker,
       workingDirectory: this.config.sharedContext.projectRoot,
       environment: this.config.sharedContext.environment || {},
+      abortSignal: this.abortController.signal,
       onLog: (message) => {
         this.addEvent('agent_message', message, { agentId: worker.id, taskId: task.id });
       },
@@ -216,7 +230,7 @@ export class ReviewLoopOrchestrator implements Orchestrator {
       status: 'in_progress',
       dependencies: [],
       artifacts: [],
-      context: this.config.sharedContext,
+      context: this.toTaskContext(),
       createdAt: new Date(),
       updatedAt: new Date(),
     };
@@ -225,6 +239,7 @@ export class ReviewLoopOrchestrator implements Orchestrator {
       agent: reviewer,
       workingDirectory: this.config.sharedContext.projectRoot,
       environment: this.config.sharedContext.environment || {},
+      abortSignal: this.abortController.signal,
     });
 
     if (!result.success) {
@@ -236,9 +251,9 @@ export class ReviewLoopOrchestrator implements Orchestrator {
     const approved = output.toLowerCase().includes('approved:') &&
       output.toLowerCase().includes('yes');
 
-    // Extract feedback
+    // Extract feedback - fixed typo: was "apprived" now "approved"
     let feedback = '';
-    const feedbackMatch = output.match(/feedback:\s*([\s\S]*?)(?:apprived:|$)/i);
+    const feedbackMatch = output.match(/feedback:\s*([\s\S]*?)(?:approved:|$)/i);
     if (feedbackMatch) {
       feedback = feedbackMatch[1].trim();
     }
@@ -261,10 +276,12 @@ export class ReviewLoopOrchestrator implements Orchestrator {
 
   async cancel(): Promise<void> {
     this.cancelled = true;
+    this.abortController.abort();
     this.addEvent('system', 'Execution cancelled');
   }
 
   async cleanup(): Promise<void> {
+    this.abortController.abort();
     await this.runner.cleanup();
   }
 

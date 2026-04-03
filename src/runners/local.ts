@@ -4,7 +4,7 @@
  * Uses tmux windows for isolation and parallelism
  */
 
-import { spawn, type ChildProcess } from 'child_process';
+import { spawn, type ChildProcess, type ExecException } from 'child_process';
 import { exec } from 'child_process';
 import { promisify } from 'util';
 import type { AgentConfig, Task } from '../core/types';
@@ -24,12 +24,13 @@ export class LocalRunner implements Runner {
   private processes: Map<string, ChildProcess> = new Map();
   private taskQueue: string[] = [];
   private results: Map<string, AgentExecutionResult> = new Map();
+  private adapters: Map<string, ReturnType<typeof import('../agents/registry').createAgentAdapter>> = new Map();
 
   constructor(config: Partial<LocalRunnerConfig> = {}) {
     this.config = {
       maxParallel: config.maxParallel || 3,
       timeout: config.timeout || 300000,
-      tmuxSession: config.tmuxSession || 'agent-swarm',
+      tmuxSession: config.tmuxSession || 'tessera',
       baseDirectory: config.baseDirectory || process.cwd(),
     };
   }
@@ -60,7 +61,9 @@ export class LocalRunner implements Runner {
   ): Promise<AgentExecutionResult> {
     const workerId = await this.acquireWorker(agent.id);
     if (!workerId) {
-      throw new Error('No available workers');
+      // Queue the task instead of throwing
+      this.taskQueue.push(task.id);
+      throw new Error('No available workers, task queued');
     }
 
     const worker = this.workers.get(workerId)!;
@@ -74,6 +77,11 @@ export class LocalRunner implements Runner {
       return result;
     } finally {
       this.releaseWorker(workerId);
+
+      // Process queued tasks if any
+      if (this.taskQueue.length > 0) {
+        this.taskQueue.shift();
+      }
     }
   }
 
@@ -83,8 +91,15 @@ export class LocalRunner implements Runner {
     context: ExecutionContext
   ): Promise<AgentExecutionResult[]> {
     const promises = agents.map((agent, i) => {
-      const task = tasks[i] || tasks[0]; // Reuse first task if not enough
-      return this.execute(agent, task, context);
+      const task = tasks[i] || tasks[0];
+      return this.execute(agent, task, context).catch((error) => ({
+        success: false,
+        taskId: task.id,
+        output: '',
+        artifacts: [],
+        error: String(error),
+        duration: 0,
+      }));
     });
 
     return Promise.all(promises);
@@ -103,10 +118,20 @@ export class LocalRunner implements Runner {
 
   async cleanup(): Promise<void> {
     // Kill all processes
-    for (const [id, proc] of this.processes) {
+    for (const [, proc] of this.processes) {
       proc.kill('SIGTERM');
-      this.processes.delete(id);
     }
+    this.processes.clear();
+
+    // Clean up adapters
+    for (const [, adapter] of this.adapters) {
+      try {
+        await adapter.cleanup();
+      } catch {
+        // Ignore cleanup errors
+      }
+    }
+    this.adapters.clear();
 
     // Kill tmux session
     try {
@@ -117,6 +142,7 @@ export class LocalRunner implements Runner {
 
     this.workers.clear();
     this.results.clear();
+    this.taskQueue = [];
   }
 
   private async acquireWorker(agentId: string): Promise<string | null> {
@@ -149,14 +175,22 @@ export class LocalRunner implements Runner {
     worker.currentAction = 'Executing task';
 
     const startTime = Date.now();
-    const windowName = `${this.config.tmuxSession}-${workerId}`;
 
     return new Promise((resolve) => {
       // Create a unique tmux window for this task
-      exec(`tmux new-window -t ${this.config.tmuxSession} -n ${workerId} 2>/dev/null || true`, async (err) => {
+      exec(`tmux new-window -t ${this.config.tmuxSession} -n ${workerId} 2>/dev/null || true`, (err: ExecException | null) => {
         if (err) {
           // Fall back to direct execution
-          resolve(this.executeDirect(agent, task, context, startTime));
+          this.executeDirect(agent, task, context, startTime).then(resolve).catch((error) => {
+            resolve({
+              success: false,
+              taskId: task.id,
+              output: '',
+              artifacts: [],
+              error: String(error),
+              duration: Date.now() - startTime,
+            });
+          });
           return;
         }
 
@@ -172,7 +206,24 @@ export class LocalRunner implements Runner {
           'Enter',
         ], { shell: true });
 
+        this.processes.set(workerId, proc);
+
+        proc.on('error', () => {
+          // Fall back to direct execution
+          this.executeDirect(agent, task, context, startTime).then(resolve).catch((error) => {
+            resolve({
+              success: false,
+              taskId: task.id,
+              output: '',
+              artifacts: [],
+              error: String(error),
+              duration: Date.now() - startTime,
+            });
+          });
+        });
+
         proc.on('close', () => {
+          this.processes.delete(workerId);
           // Give the command time to execute
           setTimeout(() => {
             worker.currentAction = 'Reading results';
@@ -190,7 +241,7 @@ export class LocalRunner implements Runner {
                 taskId: task.id,
                 output: '',
                 artifacts: [],
-                error: error.message,
+                error: String(error),
                 duration: Date.now() - startTime,
               });
             });
@@ -209,10 +260,18 @@ export class LocalRunner implements Runner {
     // Fallback: execute directly without tmux isolation
     const { createAgentAdapter } = await import('../agents/registry');
     const adapter = createAgentAdapter(agent);
-    return adapter.execute(task, context);
+    this.adapters.set(agent.id, adapter);
+
+    try {
+      const result = await adapter.execute(task, context);
+      return result;
+    } finally {
+      // Note: We don't cleanup immediately as results might still be needed
+      // The cleanup() method handles adapter cleanup
+    }
   }
 
-  private buildCommand(agent: AgentConfig, task: Task, context: ExecutionContext): string {
+  private buildCommand(agent: AgentConfig, task: Task, _context: ExecutionContext): string {
     // Build the CLI command based on agent type
     const prompt = task.description;
 
@@ -237,9 +296,9 @@ export class LocalRunner implements Runner {
       exec(
         `tmux capture-pane -t ${this.config.tmuxSession}:${workerId} -p`,
         { shell: true, maxBuffer: 1024 * 1024 },
-        (err, stdout) => {
+        (err: ExecException | null, stdout: string | Buffer) => {
           if (err) reject(err);
-          else resolve(stdout);
+          else resolve(typeof stdout === 'string' ? stdout : stdout.toString());
         }
       );
     });

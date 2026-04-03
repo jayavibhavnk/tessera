@@ -2,7 +2,7 @@
  * Orchestrator factory - creates orchestrators based on pattern
  */
 
-import type { SwarmConfig, OrchestrationPattern } from '../core/types';
+import type { SwarmConfig, OrchestrationPattern, OrchestratorPhase } from '../core/types';
 import type { Runner } from '../runners/base';
 
 import { SequentialOrchestrator } from './sequential';
@@ -50,7 +50,7 @@ export interface OrchestratorResult {
 
 export interface OrchestratorStatus {
   pattern: OrchestrationPattern;
-  phase: 'idle' | 'initializing' | 'planning' | 'executing' | 'aggregating' | 'complete' | 'failed';
+  phase: OrchestratorPhase;
   currentTask?: string;
   progress: number;
   agents: AgentStatus[];

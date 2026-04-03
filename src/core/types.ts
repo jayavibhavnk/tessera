@@ -26,7 +26,7 @@ export type Capability =
   | 'performance'
   | string; // Custom capabilities allowed
 
-export interface AgentAdapter {
+export interface AgentAdapterConfig {
   type: AgentAdapterType;
   command: string; // CLI command template, e.g., "claude-code" or "npx @anthropic-ai/claude-code"
   args?: string[];
@@ -39,7 +39,7 @@ export interface AgentConfig {
   name: string;
   color: string;
   avatar?: string;
-  adapter: AgentAdapter;
+  adapter: AgentAdapterConfig;
   role: AgentRole;
   capabilities: Capability[];
   systemPrompt?: string;
@@ -99,6 +99,16 @@ export interface TaskContext {
 // ============================================================================
 // Orchestration Types
 // ============================================================================
+
+export type OrchestratorPhase =
+  | 'idle'
+  | 'initializing'
+  | 'planning'
+  | 'executing'
+  | 'reviewing'
+  | 'aggregating'
+  | 'complete'
+  | 'failed';
 
 export type OrchestrationPattern =
   | 'sequential'

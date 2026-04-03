@@ -6,11 +6,11 @@
  */
 
 import { v4 as uuid } from 'uuid';
-import type { SwarmConfig, Task, RunEvent, AgentConfig, AgentMessage } from '../core/types';
+import type { SwarmConfig, Task, RunEvent, AgentConfig, TaskContext, OrchestratorPhase } from '../core/types';
 import { createTask, updateTaskStatus } from '../core/task';
 import type { Runner } from '../runners/base';
 import { createAgentAdapter } from '../agents/registry';
-import type { AgentExecutionResult } from '../agents/types';
+import type { AgentExecutionResult, AgentAdapter } from '../agents/types';
 import type { Orchestrator, OrchestratorResult, OrchestratorStatus } from './index';
 
 interface ChatMessage {
@@ -25,18 +25,30 @@ export class GroupChatOrchestrator implements Orchestrator {
   private runner: Runner;
   private tasks: Task[] = [];
   private events: RunEvent[] = [];
-  private phase: OrchestratorStatus['phase'] = 'idle';
+  private phase: OrchestratorPhase = 'idle';
   private progress = 0;
   private startTime?: Date;
   private cancelled = false;
+  private abortController = new AbortController();
 
   // Group chat state
   private chatHistory: ChatMessage[] = [];
-  private agentAdapters: Map<string, ReturnType<typeof createAgentAdapter>> = new Map();
+  private agentAdapters: Map<string, AgentAdapter> = new Map();
 
   constructor(config: SwarmConfig, runner: Runner) {
     this.config = config;
     this.runner = runner;
+  }
+
+  /**
+   * Convert SharedContext to TaskContext
+   */
+  private toTaskContext(): TaskContext {
+    return {
+      relevantFiles: this.config.sharedContext.filePatterns || [],
+      excludedFiles: this.config.sharedContext.excludes || [],
+      projectRoot: this.config.sharedContext.projectRoot,
+    };
   }
 
   async initialize(): Promise<void> {
@@ -63,6 +75,7 @@ export class GroupChatOrchestrator implements Orchestrator {
   async execute(prompt: string): Promise<OrchestratorResult> {
     this.startTime = new Date();
     this.cancelled = false;
+    this.abortController = new AbortController();
     this.phase = 'planning';
     this.progress = 0;
 
@@ -77,7 +90,7 @@ export class GroupChatOrchestrator implements Orchestrator {
     );
 
     // Create main task
-    const mainTask = createTask(prompt, this.config.sharedContext, []);
+    const mainTask = createTask(prompt, this.toTaskContext(), []);
     this.tasks.push(mainTask);
 
     // Initialize chat with the prompt
@@ -172,7 +185,7 @@ export class GroupChatOrchestrator implements Orchestrator {
       status: 'in_progress',
       dependencies: [],
       artifacts: [],
-      context: this.config.sharedContext,
+      context: this.toTaskContext(),
       createdAt: new Date(),
       updatedAt: new Date(),
     };
@@ -181,6 +194,7 @@ export class GroupChatOrchestrator implements Orchestrator {
       agent,
       workingDirectory: this.config.sharedContext.projectRoot,
       environment: this.config.sharedContext.environment || {},
+      abortSignal: this.abortController.signal,
     });
 
     if (!result.success) {
@@ -205,7 +219,7 @@ export class GroupChatOrchestrator implements Orchestrator {
       status: 'in_progress',
       dependencies: [],
       artifacts: [],
-      context: this.config.sharedContext,
+      context: this.toTaskContext(),
       createdAt: new Date(),
       updatedAt: new Date(),
     };
@@ -214,6 +228,7 @@ export class GroupChatOrchestrator implements Orchestrator {
       agent: moderator,
       workingDirectory: this.config.sharedContext.projectRoot,
       environment: this.config.sharedContext.environment || {},
+      abortSignal: this.abortController.signal,
     });
 
     if (!result.success) {
@@ -238,10 +253,12 @@ export class GroupChatOrchestrator implements Orchestrator {
 
   async cancel(): Promise<void> {
     this.cancelled = true;
+    this.abortController.abort();
     this.addEvent('system', 'Execution cancelled');
   }
 
   async cleanup(): Promise<void> {
+    this.abortController.abort();
     await this.runner.cleanup();
     this.agentAdapters.clear();
     this.chatHistory = [];

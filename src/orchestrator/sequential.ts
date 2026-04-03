@@ -6,22 +6,23 @@
  */
 
 import { v4 as uuid } from 'uuid';
-import type { SwarmConfig, Task, RunEvent } from '../core/types';
+import type { SwarmConfig, Task, RunEvent, TaskContext, OrchestratorPhase } from '../core/types';
 import { createTask, updateTaskStatus, addArtifact } from '../core/task';
 import type { Runner } from '../runners/base';
 import { createAgentAdapter } from '../agents/registry';
 import type { AgentExecutionResult } from '../agents/types';
-import type { Orchestrator, OrchestratorResult, OrchestratorStatus, AgentStatus } from './index';
+import type { Orchestrator, OrchestratorResult, OrchestratorStatus } from './index';
 
 export class SequentialOrchestrator implements Orchestrator {
   private config: SwarmConfig;
   private runner: Runner;
   private tasks: Task[] = [];
   private events: RunEvent[] = [];
-  private phase: OrchestratorStatus['phase'] = 'idle';
+  private phase: OrchestratorPhase = 'idle';
   private progress = 0;
   private startTime?: Date;
   private cancelled = false;
+  private abortController = new AbortController();
 
   constructor(config: SwarmConfig, runner: Runner) {
     this.config = config;
@@ -34,8 +35,16 @@ export class SequentialOrchestrator implements Orchestrator {
 
     // Create tasks from prompt decomposition
     const prompt = this.config.description || 'Complete the task';
+
+    // Convert SharedContext to TaskContext
+    const taskContext: TaskContext = {
+      relevantFiles: this.config.sharedContext.filePatterns || [],
+      excludedFiles: this.config.sharedContext.excludes || [],
+      projectRoot: this.config.sharedContext.projectRoot,
+    };
+
     const { decomposePrompt } = await import('../core/task');
-    this.tasks = decomposePrompt(prompt, this.config.sharedContext, this.config.agents);
+    this.tasks = decomposePrompt(prompt, taskContext, this.config.agents);
 
     this.addEvent('system', 'Tasks decomposed', {
       taskCount: this.tasks.length,
@@ -48,6 +57,7 @@ export class SequentialOrchestrator implements Orchestrator {
   async execute(prompt: string): Promise<OrchestratorResult> {
     this.startTime = new Date();
     this.cancelled = false;
+    this.abortController = new AbortController();
     this.phase = 'planning';
     this.progress = 0;
 
@@ -143,6 +153,7 @@ export class SequentialOrchestrator implements Orchestrator {
       onLog: (message: string) => {
         this.addEvent('agent_message', message, { agentId: agent.id, taskId: task.id });
       },
+      abortSignal: this.abortController.signal,
     };
 
     // Add prior results to task context if available
@@ -183,10 +194,12 @@ export class SequentialOrchestrator implements Orchestrator {
 
   async cancel(): Promise<void> {
     this.cancelled = true;
+    this.abortController.abort();
     this.addEvent('system', 'Execution cancelled');
   }
 
   async cleanup(): Promise<void> {
+    this.abortController.abort();
     await this.runner.cleanup();
   }
 

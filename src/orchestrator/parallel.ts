@@ -6,7 +6,7 @@
  */
 
 import { v4 as uuid } from 'uuid';
-import type { SwarmConfig, Task, RunEvent } from '../core/types';
+import type { SwarmConfig, Task, RunEvent, TaskContext, OrchestratorPhase } from '../core/types';
 import { createTask } from '../core/task';
 import type { Runner } from '../runners/base';
 import { createAgentAdapter } from '../agents/registry';
@@ -18,7 +18,7 @@ export class ParallelOrchestrator implements Orchestrator {
   private runner: Runner;
   private tasks: Task[] = [];
   private events: RunEvent[] = [];
-  private phase: OrchestratorStatus['phase'] = 'idle';
+  private phase: OrchestratorPhase = 'idle';
   private progress = 0;
   private startTime?: Date;
   private cancelled = false;
@@ -36,11 +36,18 @@ export class ParallelOrchestrator implements Orchestrator {
     // For parallel execution, each agent gets its own task
     const prompt = this.config.description || 'Complete the task';
 
-    // Create one task per agent (or per capability)
+    // Convert SharedContext to TaskContext
+    const taskContext: TaskContext = {
+      relevantFiles: this.config.sharedContext.filePatterns || [],
+      excludedFiles: this.config.sharedContext.excludes || [],
+      projectRoot: this.config.sharedContext.projectRoot,
+    };
+
+    // Create one task per agent
     this.tasks = this.config.agents.map((agent) => {
       const task = createTask(
         `${prompt} (assigned to ${agent.name})`,
-        this.config.sharedContext,
+        taskContext,
         [],
         agent.id
       );
