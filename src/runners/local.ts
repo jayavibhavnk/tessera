@@ -295,10 +295,10 @@ export class LocalRunner implements Runner {
     return new Promise((resolve, reject) => {
       exec(
         `tmux capture-pane -t ${this.config.tmuxSession}:${workerId} -p`,
-        { shell: true, maxBuffer: 1024 * 1024 },
-        (err: ExecException | null, stdout: string | Buffer) => {
+        { shell: '/bin/bash', maxBuffer: 1024 * 1024 * 10 },
+        (err: ExecException | null, stdout: string) => {
           if (err) reject(err);
-          else resolve(typeof stdout === 'string' ? stdout : stdout.toString());
+          else resolve(stdout);
         }
       );
     });

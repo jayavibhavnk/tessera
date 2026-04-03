@@ -73,7 +73,7 @@ export function SwarmEditor({ onBack }: SwarmEditorProps) {
           type="text"
           className="editor-input"
           value={name}
-          onChange={(e) => setName(e.target.value)}
+          onChange={(e) => setName((e.target as HTMLInputElement).value)}
           placeholder="My Swarm"
         />
       </div>
@@ -109,18 +109,18 @@ export function SwarmEditor({ onBack }: SwarmEditorProps) {
                 <input
                   type="color"
                   value={agent.color}
-                  onChange={(e) => updateAgent(agent.id, { color: e.target.value })}
+                  onChange={(e) => updateAgent(agent.id, { color: (e.target as HTMLInputElement).value })}
                   className="color-picker"
                 />
                 <input
                   type="text"
                   value={agent.name}
-                  onChange={(e) => updateAgent(agent.id, { name: e.target.value })}
+                  onChange={(e) => updateAgent(agent.id, { name: (e.target as HTMLInputElement).value })}
                   className="agent-name-input"
                 />
                 <select
                   value={agent.role}
-                  onChange={(e) => updateAgent(agent.id, { role: e.target.value as AgentRole })}
+                  onChange={(e) => updateAgent(agent.id, { role: (e.target as HTMLSelectElement).value as AgentRole })}
                   className="agent-role-select"
                 >
                   {AGENT_ROLES.map((role) => (
@@ -133,7 +133,7 @@ export function SwarmEditor({ onBack }: SwarmEditorProps) {
                   value={agent.adapter.type}
                   onChange={(e) =>
                     updateAgent(agent.id, {
-                      adapter: { ...agent.adapter, type: e.target.value as any },
+                      adapter: { ...agent.adapter, type: (e.target as HTMLSelectElement).value as any },
                     })
                   }
                   className="agent-type-select"

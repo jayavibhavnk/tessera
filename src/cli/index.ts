@@ -1,3 +1,5 @@
+#!/usr/bin/env node
+
 /**
  * CLI - Command-line interface for Tessera
  */
@@ -305,3 +307,9 @@ Examples:
   tessera agent-check
 `);
 }
+
+// Run CLI if executed directly
+runCLI(process.argv.slice(2)).catch((err) => {
+  console.error('CLI error:', err);
+  process.exit(1);
+});

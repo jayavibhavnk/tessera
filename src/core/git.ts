@@ -54,6 +54,15 @@ export function createWorktreeManager(projectRoot: string): WorktreeManager {
   const baseBranch = 'main';
   const worktreesBase = join(projectRoot, '.agent-swarm', 'worktrees');
 
+  async function branchExists(branch: string): Promise<boolean> {
+    try {
+      await execAsync(`git -C "${projectRoot}" rev-parse --verify "${branch}"`);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   return {
     async createWorktree(agentId: string, agentBranch?: string): Promise<WorktreeInfo> {
       const branch = agentBranch || `agent/${agentId}`;
@@ -63,9 +72,9 @@ export function createWorktreeManager(projectRoot: string): WorktreeManager {
       await execAsync(`mkdir -p "${worktreePath}"`);
 
       // Check if branch already exists
-      const branchExists = await this.branchExists(branch);
+      const exists = await branchExists(branch);
 
-      if (!branchExists) {
+      if (!exists) {
         // Create the branch from main
         await execAsync(
           `git -C "${projectRoot}" branch "${branch}" "${baseBranch}" 2>/dev/null || git -C "${projectRoot}" checkout -b "${branch}" "${baseBranch}"`
